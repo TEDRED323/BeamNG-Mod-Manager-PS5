@@ -5,18 +5,19 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: |
-          sudo apt-get update && sudo apt-get install -y clang-18 lld-18 wget
+      - name: Install PS5 SDK and build payloads
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 lld-18 wget
           git clone https://github.com/ps5-payload-dev/sdk /tmp/sdk
           git -C /tmp/sdk checkout dfcd88c5
           sudo make -C /tmp/sdk DESTDIR=/opt/ps5-payload-sdk install
-          make
-          make beamng_manager_notile.elf
+          make all
           /opt/ps5-payload-sdk/bin/prospero-clang -Wall -Werror -o bmgr_smoke.elf smoke.c
       - uses: actions/upload-artifact@v4
         with:
-          name: beamng_manager
+          name: beamng_ps5_clean
           path: |
             beamng_manager.elf
+            tile_installer.elf
             bmgr_smoke.elf
-            beamng_manager_notile.elf

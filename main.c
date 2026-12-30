@@ -31,9 +31,6 @@ ASSET(page, "page.html");
 static const char *AREAS[] = {"", "repo", "unpacked"};
 
 #ifdef __PROSPERO__
-#include <ps5/kernel.h>
-ASSET(icon, "icon0.png");
-ASSET(param, "param.json");
 int sceKernelSendNotificationRequest(int, void *, size_t, int);
 
 static void notify(const char *s) {
@@ -41,102 +38,10 @@ static void notify(const char *s) {
   snprintf(r.msg, sizeof r.msg, "%s", s);
   sceKernelSendNotificationRequest(0, &r, sizeof r, 0);
   FILE *f = fopen(LOG, "a");
-  if (f) { fprintf(f, "%s\n", s); fclose(f); }
+  if (f) { fprintf(f, "%s\\n", s); fclose(f); }
 }
-
-#ifndef BMGR_NO_TILE
-#include <errno.h>
-int sceAppInstUtilInitialize(void);
-int sceAppInstUtilTerminate(void);
-int sceAppInstUtilAppInstallAll(void *);
-
-static int put_file(const char *p, const char *a, const char *b) {
-  FILE *f = fopen(p, "wb");
-  if (!f) return -1;
-  size_t size = (size_t)(b - a);
-  int ok = fwrite(a, 1, size, f) == size;
-  if (fclose(f)) ok = 0;
-  return ok ? 0 : -1;
-}
-
-static int make_dir(const char *p) {
-  return mkdir(p, 0755) == 0 || errno == EEXIST ? 0 : -1;
-}
-
-/* Register the Media tile using the same TitleDir flow as Payload Manager. */
-static int install_tile(void) {
-  struct stat st;
-  /* /user/app is outside the payload sandbox and requires root credentials. */
-  pid_t pid = getpid();
-  intptr_t rootvnode = kernel_get_root_vnode();
-  if (rootvnode) {
-    kernel_set_proc_rootdir(pid, rootvnode);
-    kernel_set_proc_jaildir(pid, 0);
-  }
-  kernel_set_ucred_uid(pid, 0);
-  kernel_set_ucred_ruid(pid, 0);
-  kernel_set_ucred_svuid(pid, 0);
-  kernel_set_ucred_rgid(pid, 0);
-  kernel_set_ucred_svgid(pid, 0);
-  if (!stat(ROOT "/tile.ok", &st) &&
-      !stat("/user/app/" TITLE "/sce_sys/param.json", &st) &&
-      !stat("/user/app/" TITLE "/sce_sys/icon0.png", &st)) {
-    notify("BeamNG плитка: уже зарегистрирована");
-    return 0;
-  }
-
-  notify("BeamNG TILE: initialize");
-  int err = sceAppInstUtilInitialize();
-  if (err) {
-    char m[128];
-    snprintf(m, sizeof m, "BeamNG TILE: initialize error 0x%08X", err);
-    notify(m);
-    return err;
-  }
-
-  if (make_dir("/user/app") ||
-      make_dir("/user/app/" TITLE) ||
-      make_dir("/user/app/" TITLE "/sce_sys")) {
-    notify("BeamNG TILE: не удалось создать папки");
-    sceAppInstUtilTerminate();
-    return -1;
-  }
-
-  notify("BeamNG TILE: writing icon and param");
-  if (put_file("/user/app/" TITLE "/sce_sys/icon0.png", icon, icon_end) ||
-      put_file("/user/app/" TITLE "/sce_sys/param.json", param, param_end)) {
-    notify("BeamNG TILE: ошибка записи файлов");
-    sceAppInstUtilTerminate();
-    return -1;
-  }
-
-  int (*install_dir)(const char *, const char *, void *) = 0;
-  uint32_t handle = 0;
-  if (!kernel_dynlib_handle(-1, "libSceAppInstUtil.sprx", &handle))
-    install_dir = (void *)kernel_dynlib_resolve(-1, handle, "Wudg3Xe3heE");
-
-  notify("BeamNG TILE: registering");
-  err = install_dir ? install_dir(TITLE, "/user/app/", 0)
-                    : sceAppInstUtilAppInstallAll(0);
-  sceAppInstUtilTerminate();
-
-  if (!err) {
-    put_file(ROOT "/tile.ok", param, param_end);
-    notify(install_dir ? "BeamNG TILE: TitleDir success" :
-                         "BeamNG TILE: InstallAll success");
-  } else {
-    char m[128];
-    snprintf(m, sizeof m, "BeamNG TILE: registration error 0x%08X", err);
-    notify(m);
-  }
-  return err;
-}
-#else
-static int install_tile(void) { notify("BMGR NO-TILE: tile disabled"); return 0; }
-#endif
 #else
 static void notify(const char *s) { puts(s); }
-static int install_tile(void) { return 0; }
 #endif
 
 static void send_all(int fd, const char *p, size_t n) {
@@ -237,16 +142,6 @@ static void upload(int fd, const char *name, long long len, const char *early, s
   if (fclose(f)) ok = 0;
   if (ok && !left && !rename(tmp, dst)) { chmod(dst, 0777); text(fd, "200 OK", "ok"); }
   else { unlink(tmp); text(fd, "500 Error", "Загрузка не удалась (проверьте место на диске)"); }
-}
-
-/* reports the result of the tile install */
-static void *tile_thread(void *arg) {
-  char m[120];
-  int err = install_tile();
-  if (err) snprintf(m, sizeof m, "BeamNG менеджер: плитка не установилась, ошибка 0x%08X", err);
-  else snprintf(m, sizeof m, "BeamNG менеджер: плитка готова");
-  notify(m);
-  return arg;
 }
 
 static void *serve(void *arg) {
@@ -518,7 +413,6 @@ int main(void) {
     return 1;
   }
   notify("BMGR BUILD 12: web thread запущен");
-  tile_thread(0);
   watch_game();
   return 0;
 }
