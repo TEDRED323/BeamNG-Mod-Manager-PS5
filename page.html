@@ -1,0 +1,64 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Моды BeamNG</title>
+<style>
+:root{color-scheme:dark}body{margin:0 auto;max-width:900px;padding:24px 16px;background:#16191d;color:#eef0f2;font:18px/1.4 system-ui,sans-serif}
+h1{margin:0 0 4px;font-size:32px;border-left:8px solid #ff7a1a;padding-left:12px}p{color:#aab2bb}
+button,label.b{font:inherit;padding:10px 16px;border:0;border-radius:6px;background:#2d333b;color:#eef0f2;cursor:pointer}
+label.b{background:#ff7a1a;color:#16191d;font-weight:600;display:inline-block}
+:focus{outline:3px solid #fff}label.b:focus-within{outline:3px solid #fff}
+input[type=file]{position:absolute;opacity:0;width:1px}
+li{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 0;border-bottom:1px solid #2d333b}
+ul{list-style:none;padding:0}li span{flex:1 1 260px;overflow-wrap:anywhere}small{display:block;color:#aab2bb}
+.off span{opacity:.5}.del{color:#ff8d85}
+</style>
+<h1>Моды BeamNG</h1>
+<p>Изменения применятся после перезапуска игры.</p>
+<label class="b">Добавить моды (.zip)<input id="f" type="file" accept=".zip" multiple></label>
+<button onclick="load()">Обновить</button>
+<p id="s" role="status"></p><ul id="l"></ul>
+<script>
+const $=id=>document.getElementById(id), say=t=>$('s').textContent=t;
+async function load(){
+  try{
+    const mods=await(await fetch('/api/mods')).json();
+    mods.sort((a,b)=>a.name.localeCompare(b.name));
+    $('l').replaceChildren(...mods.map(row));
+    if(!mods.length)$('l').textContent='Модов пока нет. Добавьте первый .zip.';
+  }catch(e){say('Нет связи с PS5. Запущен ли менеджер?')}
+}
+function el(tag,text){const e=document.createElement(tag);e.textContent=text;return e}
+function row(m){
+  const li=el('li',''),name=el('span',m.name);
+  li.className=m.on?'':'off';
+  name.append(el('small',(m.on?'Включён':'Отключён')+(m.size<0?', папка':', '+(m.size/1048576).toFixed(1)+' МБ')));
+  const q=`?area=${m.area}&on=${m.on}&name=${encodeURIComponent(m.name)}`;
+  const t=el('button',m.on?'Отключить':'Включить'),d=el('button','Удалить');
+  d.className='del';
+  t.onclick=()=>act('/api/toggle'+q);
+  d.onclick=()=>{
+    if(d.dataset.sure)return act('/api/delete'+q);
+    d.dataset.sure=1;d.textContent='Точно удалить?';
+    setTimeout(()=>{delete d.dataset.sure;d.textContent='Удалить'},4000);
+  };
+  li.append(name,t,d);return li;
+}
+async function act(url){
+  const r=await fetch(url,{method:'POST',headers:{'X-Mods':'1'}});
+  say(r.ok?'Готово':await r.text());load();
+}
+$('f').onchange=async e=>{
+  const errors=[];
+  for(const file of e.target.files){
+    await new Promise(done=>{
+      const x=new XMLHttpRequest();
+      x.open('POST','/api/upload?name='+encodeURIComponent(file.name));
+      x.setRequestHeader('X-Mods','1');
+      x.upload.onprogress=p=>say(`${file.name}: ${Math.round(p.loaded/p.total*100)}%`);
+      x.onloadend=()=>{if(x.status!=200)errors.push(file.name+': '+(x.responseText||'нет связи'));done()};
+      x.send(file);
+    });
+  }
+  e.target.value='';say(errors.join('; ')||'Загружено');load();
+};
+load();
+</script></html>
