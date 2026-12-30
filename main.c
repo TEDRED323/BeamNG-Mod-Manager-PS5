@@ -36,11 +36,6 @@ ASSET(icon, "icon0.png");
 ASSET(param, "param.json");
 int sceKernelSendNotificationRequest(int, void *, size_t, int);
 
-#ifndef BMGR_NO_TILE
-int sceAppInstUtilInitialize(void);
-int sceAppInstUtilAppInstallAll(void *);
-int sceAppInstUtilAppUnInstall(const char *);
-
 static void notify(const char *s) {
   struct { char pad[45]; char msg[3075]; } r = {0};
   snprintf(r.msg, sizeof r.msg, "%s", s);
@@ -48,6 +43,11 @@ static void notify(const char *s) {
   FILE *f = fopen(LOG, "a");
   if (f) { fprintf(f, "%s\n", s); fclose(f); }
 }
+
+#ifndef BMGR_NO_TILE
+int sceAppInstUtilInitialize(void);
+int sceAppInstUtilAppInstallAll(void *);
+int sceAppInstUtilAppUnInstall(const char *);
 
 static int put_file(const char *p, const char *a, const char *b) {
   FILE *f = fopen(p, "w");
