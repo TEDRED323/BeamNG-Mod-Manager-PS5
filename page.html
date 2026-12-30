@@ -21,15 +21,8 @@ button:focus-visible,input:focus-visible,.upload:focus-within{outline:3px solid 
 .primary,.upload{background:var(--orange);border-color:var(--orange);color:#17191e;font-weight:800}
 .upload{display:inline-flex;align-items:center;gap:8px}
 input[type=file]{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
-.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}
-.dropzone{display:flex;align-items:center;justify-content:center;gap:14px;min-height:112px;margin:0 0 18px;padding:20px;border:2px dashed #46505e;border-radius:16px;background:linear-gradient(120deg,#1b2028,#211e1b);cursor:pointer;text-align:left;transition:border-color .15s,background .15s,transform .15s}
-.dropzone:hover,.dropzone:focus-visible,.dropzone.drag{border-color:var(--orange);background:#30251e;outline:none}
-.dropzone.drag{transform:scale(1.005)}
-.dropicon{width:44px;height:44px;border-radius:13px;background:#3a281d;color:#ffad70;display:grid;place-items:center;font-size:25px;flex:none}
-.dropzone b{display:block;font-size:15px}.dropzone span{display:block;color:var(--muted);font-size:13px;margin-top:3px}
-.uploadqueue{display:none;margin:-8px 0 18px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel);font-size:13px;color:var(--muted)}
-.uploadqueue.show{display:block}.queuehead{display:flex;justify-content:space-between;gap:12px;margin-bottom:8px;color:var(--text);font-weight:650}
-.progress{height:7px;border-radius:99px;background:#303844;overflow:hidden}.progress>i{display:block;height:100%;width:0;background:var(--orange);transition:width .12s}
+.install-guide{margin:0 0 18px;padding:17px 19px;border:1px solid var(--line);border-radius:15px;background:linear-gradient(120deg,#1b2028,#211e1b)}.guide-head{display:flex;align-items:center;gap:12px}.guide-icon{width:38px;height:38px;display:grid;place-items:center;flex:none;border-radius:11px;background:#3a281d;color:#ffad70;font-size:23px}.guide-head h2{margin:0;font-size:15px}.guide-head p,.guide-foot{margin:3px 0 0;color:var(--muted);font-size:13px}.install-guide>code{display:inline-block;margin:12px 0 2px;padding:7px 10px;border:1px solid #46505e;border-radius:8px;background:#11151b;color:#ffbd8b;font-size:13px}.guide-foot code{color:#d9e0e8;font-size:12px;overflow-wrap:anywhere}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}
+
 
 .stat{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:14px 16px}
 .stat b{display:block;font-size:25px;line-height:1.2;font-variant-numeric:tabular-nums}
@@ -75,14 +68,7 @@ li.off .dot{background:#77818e}
  <label class="upload"><span data-i18n="addZip">＋ Добавить ZIP</span><input id="f" type="file" accept=".zip" multiple></label>
  <button id="refresh" type="button" data-i18n="refresh">↻ Обновить список</button>
 </section>
-<div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="Добавить ZIP-файлы" data-i18n-aria="dropAria">
- <div class="dropicon" aria-hidden="true">⇧</div>
- <div><b data-i18n="dropTitle">Перетащите ZIP-файлы сюда</b><span data-i18n="dropHint">Или нажмите, чтобы выбрать файлы с устройства</span></div>
-</div>
-<div class="uploadqueue" id="uploadqueue" aria-live="polite">
- <div class="queuehead"><span id="qname">Загрузка файлов</span><span id="qcount">0/0</span></div>
- <div class="progress"><i id="qprogress"></i></div>
-</div>
+<section class="install-guide" aria-label="Расположение папки модов" data-i18n-aria="guideAria"><div class="guide-head"><span class="guide-icon" aria-hidden="true">⌁</span><div><h2 data-i18n="guideTitle">Папка модов</h2><p data-i18n="guideText">Скопируйте ZIP-файлы модов в эту папку на PS5:</p></div></div><code>/data/beamng/mods</code><p class="guide-foot" data-i18n="guideFoot">После копирования нажмите «Обновить список». Отключённые моды хранятся отдельно: <code>/data/beamng/disabled</code>.</p></section>
 <section class="stats" aria-label="Статистика модов" data-i18n-aria="statsAria">
  <div class="stat"><b id="total">—</b><span data-i18n="totalMods">Всего модов</span></div>
  <div class="stat"><b id="enabled">—</b><span data-i18n="enabled">Включено</span></div>
@@ -101,8 +87,8 @@ li.off .dot{background:#77818e}
 <script>
 const $=id=>document.getElementById(id);
 const words={
-ru:{subtitle:'Управление модами на PS5',actions:'Действия',addZip:'＋ Добавить ZIP',refresh:'↻ Обновить список',dropAria:'Добавить ZIP-файлы',dropTitle:'Перетащите ZIP-файлы сюда',dropHint:'Или нажмите, чтобы выбрать файлы с устройства',statsAria:'Статистика модов',totalMods:'Всего модов',enabled:'Включено',disabled:'Отключено',search:'Поиск по названию мода…',filtersAria:'Фильтр модов',all:'Все',filterOn:'Включённые',filterOff:'Отключённые',connecting:'Подключение к PS5…',note:'Изменения применятся после перезапуска BeamNG.drive. Не удаляйте моды во время работы игры.',notFound:'По вашему запросу ничего не найдено.',noMods:'Модов пока нет. Добавьте первый ZIP-файл.',on:'Включён',off:'Отключён',folder:'папка',loading:'Выполняется…',done:'Готово',noConnection:'Нет связи с PS5. Проверьте, запущен ли менеджер.',uploading:'Загрузка',needZip:'нужен ZIP',uploadFailed:'ошибка загрузки',connectionLost:'нет связи',uploadErrors:'Загрузка завершена с ошибками',allUploaded:'Все файлы загружены',uploadDone:'Загрузка завершена',zipCount:'ZIP',confirm:'Подтвердить',delete:'Удалить',enable:'Включить',disable:'Отключить',online:'На связи'},
-en:{subtitle:'Manage mods on PS5',actions:'Actions',addZip:'＋ Add ZIP',refresh:'↻ Refresh list',dropAria:'Add ZIP files',dropTitle:'Drop ZIP files here',dropHint:'Or click to choose files from your device',statsAria:'Mod statistics',totalMods:'Total mods',enabled:'Enabled',disabled:'Disabled',search:'Search mods by name…',filtersAria:'Filter mods',all:'All',filterOn:'Enabled',filterOff:'Disabled',connecting:'Connecting to PS5…',note:'Changes take effect after restarting BeamNG.drive. Do not delete mods while the game is running.',notFound:'No mods match your search.',noMods:'No mods yet. Add your first ZIP file.',on:'Enabled',off:'Disabled',folder:'folder',loading:'Working…',done:'Done',noConnection:'PS5 connection lost. Check that the manager is running.',uploading:'Uploading',needZip:'ZIP required',uploadFailed:'upload failed',connectionLost:'connection lost',uploadErrors:'Upload finished with errors',allUploaded:'All files uploaded',uploadDone:'Upload complete',zipCount:'ZIP',confirm:'Confirm',delete:'Delete',enable:'Enable',disable:'Disable',online:'Connected'}
+ru:{subtitle:'Управление модами на PS5',actions:'Действия',guideAria:'Расположение папки модов',guideTitle:'Папка модов',guideText:'Скопируйте ZIP-файлы модов в эту папку на PS5:',guideFoot:'После копирования нажмите «Обновить список». Отключённые моды хранятся отдельно:',addZip:'＋ Добавить ZIP',refresh:'↻ Обновить список',statsAria:'Статистика модов',totalMods:'Всего модов',enabled:'Включено',disabled:'Отключено',search:'Поиск по названию мода…',filtersAria:'Фильтр модов',all:'Все',filterOn:'Включённые',filterOff:'Отключённые',connecting:'Подключение к PS5…',note:'Изменения применятся после перезапуска BeamNG.drive. Не удаляйте моды во время работы игры.',notFound:'По вашему запросу ничего не найдено.',noMods:'Модов пока нет. Добавьте первый ZIP-файл.',on:'Включён',off:'Отключён',folder:'папка',loading:'Выполняется…',done:'Готово',noConnection:'Нет связи с PS5. Проверьте, запущен ли менеджер.',uploading:'Загрузка',needZip:'нужен ZIP',uploadFailed:'ошибка загрузки',connectionLost:'нет связи',uploadErrors:'Загрузка завершена с ошибками',allUploaded:'Все файлы загружены',uploadDone:'Загрузка завершена',zipCount:'ZIP',confirm:'Подтвердить',delete:'Удалить',enable:'Включить',disable:'Отключить',online:'На связи'},
+en:{subtitle:'Manage mods on PS5',actions:'Actions',guideAria:'Mod folder location',guideTitle:'Mods folder',guideText:'Copy your mod ZIP files into this folder on your PS5:',guideFoot:'After copying, click “Refresh list”. Disabled mods are stored separately:',addZip:'＋ Add ZIP',refresh:'↻ Refresh list',statsAria:'Mod statistics',totalMods:'Total mods',enabled:'Enabled',disabled:'Disabled',search:'Search mods by name…',filtersAria:'Filter mods',all:'All',filterOn:'Enabled',filterOff:'Disabled',connecting:'Connecting to PS5…',note:'Changes take effect after restarting BeamNG.drive. Do not delete mods while the game is running.',notFound:'No mods match your search.',noMods:'No mods yet. Add your first ZIP file.',on:'Enabled',off:'Disabled',folder:'folder',loading:'Working…',done:'Done',noConnection:'PS5 connection lost. Check that the manager is running.',uploading:'Uploading',needZip:'ZIP required',uploadFailed:'upload failed',connectionLost:'connection lost',uploadErrors:'Upload finished with errors',allUploaded:'All files uploaded',uploadDone:'Upload complete',zipCount:'ZIP',confirm:'Confirm',delete:'Delete',enable:'Enable',disable:'Disable',online:'Connected'}
 };
 let lang=localStorage.getItem('bmgr-language')==='en'?'en':'ru';
 const tr=k=>words[lang][k]||words.ru[k]||k;
@@ -140,7 +126,7 @@ function row(m){
  const toggle=el('button',m.on?tr('disable'):tr('enable'));
  toggle.disabled=busy;toggle.onclick=()=>act('/api/toggle'+q);
  const del=el('button',tr('delete'),'del');del.disabled=busy;
- del.onclick=()=>{if(del.dataset.confirm==='1')act('/api/delete'+q);else{del.dataset.confirm='1';del.textContent=tr('confirm');setTimeout(()=>{if(del.isConnected){delete del.dataset.confirm;del.textContent='Удалить'}},3500)}};
+ del.onclick=()=>{if(del.dataset.confirm==='1')act('/api/delete'+q);else{del.dataset.confirm='1';del.textContent=tr('confirm');setTimeout(()=>{if(del.isConnected){delete del.dataset.confirm;del.textContent=tr('delete')}},3500)}};
  actions.append(toggle,del);li.append(dot,info,actions);return li;
 }
 async function load(){
@@ -161,30 +147,21 @@ async function uploadFiles(input){
  const valid=files.filter(f=>f.name.toLowerCase().endsWith('.zip'));
  files.filter(f=>!f.name.toLowerCase().endsWith('.zip')).forEach(f=>errors.push(f.name+': '+tr('needZip')));
  if(!valid.length){say(errors.join(' · '),'error');return}
- const queue=$('uploadqueue');queue.classList.add('show');
+ 
  for(let i=0;i<valid.length;i++){
-  const file=valid[i];$('qname').textContent=file.name;$('qcount').textContent=(i+1)+'/'+valid.length;
-  $('qprogress').style.width='0%';
+  const file=valid[i];
   await new Promise(done=>{
    const x=new XMLHttpRequest();x.open('POST','/api/upload?name='+encodeURIComponent(file.name));x.setRequestHeader('X-Mods','1');
-   x.upload.onprogress=p=>{if(p.lengthComputable){const pct=Math.round(p.loaded/p.total*100);$('qprogress').style.width=pct+'%';say(tr('uploading')+' '+(i+1)+'/'+valid.length+': '+file.name+' · '+pct+'%')}};
+   x.upload.onprogress=p=>{if(p.lengthComputable){const pct=Math.round(p.loaded/p.total*100);say(tr('uploading')+' '+(i+1)+'/'+valid.length+': '+file.name+' · '+pct+'%')}};
    x.onload=()=>{if(x.status!==200)errors.push(file.name+': '+(x.responseText||tr('uploadFailed')));done()};
    x.onerror=()=>{errors.push(file.name+': '+tr('connectionLost'));done()};
    x.send(file);
   });
  }
- $('qname').textContent=errors.length?tr('uploadErrors'):tr('allUploaded');
- $('qcount').textContent=valid.length+'/'+valid.length;$('qprogress').style.width='100%';
  say(errors.length?errors.join(' · '):tr('uploadDone')+' · '+valid.length+' '+tr('zipCount'),errors.length?'error':'good');
- await load();setTimeout(()=>queue.classList.remove('show'),5000);
+ await load();
 }
 $('f').onchange=e=>{uploadFiles(e.target.files);e.target.value=''};
-const dz=$('dropzone');
-dz.onclick=()=>$('f').click();
-dz.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('f').click()}};
-['dragenter','dragover'].forEach(type=>dz.addEventListener(type,e=>{e.preventDefault();dz.classList.add('drag')}));
-['dragleave','drop'].forEach(type=>dz.addEventListener(type,e=>{e.preventDefault();dz.classList.remove('drag')}));
-dz.addEventListener('drop',e=>uploadFiles(e.dataTransfer.files));
 applyLanguage();
 load();
 </script>
