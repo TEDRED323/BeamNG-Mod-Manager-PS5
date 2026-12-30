@@ -31,11 +31,13 @@ ASSET(page, "page.html");
 static const char *AREAS[] = {"", "repo", "unpacked"};
 
 #ifdef __PROSPERO__
-#include <dlfcn.h>
 #include <ps5/kernel.h>
 ASSET(icon, "icon0.png");
 ASSET(param, "param.json");
 int sceKernelSendNotificationRequest(int, void *, size_t, int);
+int sceAppInstUtilInitialize(void);
+int sceAppInstUtilAppInstallAll(void *);
+int sceAppInstUtilAppUnInstall(const char *);
 
 static void notify(const char *s) {
   struct { char pad[45]; char msg[3075]; } r = {0};
@@ -59,17 +61,11 @@ static int install_tile(void) {
   int (*by_dir)(const char *, const char *, void *) = 0;
   uint32_t h;
   /* loaded at run time, so a problem with this library cannot stop the payload from starting */
-  notify("BeamNG плитка 1: загрузка библиотеки");
-  void *lib = dlopen("libSceAppInstUtil.sprx", RTLD_NOW);
-  if (!lib) return -2;
-  int (*init)(void) = (int (*)(void))dlsym(lib, "sceAppInstUtilInitialize");
-  int (*install_all)(void *) = (int (*)(void *))dlsym(lib, "sceAppInstUtilAppInstallAll");
-  if (!init || !install_all) return -3;
   notify("BeamNG плитка 2: запуск установщика");
-  int err = init();
+  int err = sceAppInstUtilInitialize();
   if (err) return err;
-  int (*uninstall)(const char *) = (int (*)(const char *))dlsym(lib, "sceAppInstUtilAppUnInstall");
-  if (uninstall) { uninstall("BMGR00001"); uninstall(TITLE); }
+  sceAppInstUtilAppUnInstall("BMGR00001");
+  sceAppInstUtilAppUnInstall(TITLE);
   notify("BeamNG плитка 3: копирование файлов");
   mkdir("/user/app/" TITLE, 0755);
   mkdir("/user/app/" TITLE "/sce_sys", 0755);
@@ -78,7 +74,7 @@ static int install_tile(void) {
   if (!kernel_dynlib_handle(-1, "libSceAppInstUtil.sprx", &h))
     by_dir = (void *)kernel_dynlib_resolve(-1, h, "Wudg3Xe3heE");
   notify("BeamNG плитка 4: регистрация");
-  err = by_dir ? by_dir(TITLE, "/user/app/", 0) : install_all(0);
+  err = by_dir ? by_dir(TITLE, "/user/app/", 0) : sceAppInstUtilAppInstallAll(0);
   if (!err) put_file(ROOT "/tile.ok", param, param_end);
   notify(by_dir ? "BeamNG плитка: способ TitleDir" : "BeamNG плитка: способ InstallAll");
   return err;
@@ -413,11 +409,9 @@ int main(void) {
   snprintf(msg, sizeof msg, "BeamNG менеджер модов: http://%s:%d", ip, PORT);
   notify(msg);
 
-  pthread_t tile;
-  if (!pthread_create(&tile, 0, tile_thread, 0)) pthread_detach(tile);
-
   pthread_t web;
   if (pthread_create(&web, 0, web_thread, (void *)(intptr_t)s)) return 1;
+  tile_thread(0);
   watch_game();
   return 0;
 }
