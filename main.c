@@ -130,4 +130,151 @@ static void list(int fd) {
 static int hexv(int c) {
   if (c >= '0' && c <= '9') return c - '0';
   c |= 32;
-  return (c >= 'a' && c
+  return (c >= 'a' && c <= 'f') ? c - 'a' + 10 : -1;
+}
+
+static int remove_tree(const char *p) {
+  struct stat st;
+  if (lstat(p, &st)) return -1;
+  if (!S_ISDIR(st.st_mode)) return unlink(p);
+  DIR *d = opendir(p);
+  if (!d) return -1;
+  struct dirent *e;
+  while ((e = readdir(d))) {
+    char c[2048];
+    if (!strcmp(e->d_name, ".") || !strcmp(e->d_name, "..")) continue;
+    if (snprintf(c, sizeof c, "%s/%s", p, e->d_name) < (int)sizeof c) remove_tree(c);
+  }
+  closedir(d);
+  return rmdir(p);
+}
+
+static void upload(int fd, const char *name, long long len, const char *early, size_t have) {
+  char tmp[600], dst[600], buf[65536];
+  size_t l = strlen(name);
+  struct stat st;
+  if (len <= 0 || l < 5 || strcasecmp(name + l - 4, ".zip")) { text(fd, "400 Bad Request", "Нужен файл .zip"); return; }
+  snprintf(dst, sizeof dst, "%s/%s", ON, name);
+  if (!stat(dst, &st)) { text(fd, "409 Conflict", "Такой мод уже есть. Сначала удалите старый."); return; }
+  snprintf(tmp, sizeof tmp, "%s/.upload-%d", ON, fd);
+  FILE *f = fopen(tmp, "wb");
+  if (!f) { text(fd, "500 Error", "Не удалось создать файл"); return; }
+  if ((long long)have > len) have = len;
+  int ok = fwrite(early, 1, have, f) == have;
+  long long left = len - have;
+  while (ok && left > 0) {
+    ssize_t r = recv(fd, buf, left < (long long)sizeof buf ? (size_t)left : sizeof buf, 0);
+    if (r <= 0) break;
+    ok = fwrite(buf, 1, r, f) == (size_t)r;
+    left -= r;
+  }
+  if (fclose(f)) ok = 0;
+  if (ok && !left && !rename(tmp, dst)) { chmod(dst, 0777); text(fd, "200 OK", "ok"); }
+  else { unlink(tmp); text(fd, "500 Error", "Загрузка не удалась (проверьте место на диске)"); }
+}
+
+static void *serve(void *arg) {
+  int fd = (int)(intptr_t)arg;
+  char req[8192], method[8], url[2048], name[256] = "", path[600], to[600];
+  size_t n = 0;
+  char *body = NULL;
+  while (n < sizeof req - 1) {
+    ssize_t r = recv(fd, req + n, sizeof req - 1 - n, 0);
+    if (r <= 0) goto done;
+    n += r; req[n] = 0;
+    if ((body = strstr(req, "\r\n\r\n"))) break;
+  }
+  if (!body || sscanf(req, "%7s %2047s", method, url) != 2) goto done;
+  body += 4;
+  if (!strcmp(url, "/")) { reply(fd, "200 OK", "text/html; charset=utf-8", page, page_end - page); goto done; }
+  if (!strcmp(url, "/api/mods")) { list(fd); goto done; }
+
+  long long len = 0;
+  int ours = 0;
+  for (char *h = strstr(req, "\r\n"); h && h + 2 < body; h = strstr(h + 2, "\r\n")) {
+    if (!strncasecmp(h + 2, "Content-Length:", 15)) len = atoll(h + 17);
+    if (!strncasecmp(h + 2, "X-Mods:", 7)) ours = 1;
+  }
+  /* other web sites cannot set this header, so they cannot touch the mods */
+  if (strcmp(method, "POST") || !ours) { text(fd, "403 Forbidden", "forbidden"); goto done; }
+
+  char *q = strstr(url, "name="), *a = strstr(url, "area="), *o = strstr(url, "on=");
+  if (!q) goto bad;
+  size_t k = 0;
+  for (q += 5; *q && *q != '&' && k < sizeof name - 1; q++) {
+    if (*q == '%' && hexv(q[1]) >= 0 && hexv(q[2]) >= 0) { name[k++] = hexv(q[1]) * 16 + hexv(q[2]); q += 2; }
+    else name[k++] = *q;
+  }
+  name[k] = 0;
+  if (!name[0] || name[0] == '.' || strchr(name, '/')) goto bad;
+  if (!strncmp(url, "/api/upload?", 12)) { upload(fd, name, len, body, n - (body - req)); goto done; }
+
+  int area = a ? a[5] - '0' : -1, on = o ? o[3] == '1' : -1;
+  if (area < 0 || area > 2 || on < 0) goto bad;
+  snprintf(path, sizeof path, "%s/%s/%s", on ? ON : OFF, AREAS[area], name);
+  snprintf(to, sizeof to, "%s/%s/%s", on ? OFF : ON, AREAS[area], name);
+  int err = -1;
+  struct stat st;
+  if (!strncmp(url, "/api/toggle?", 12)) err = !stat(to, &st) ? -1 : rename(path, to);
+  else if (!strncmp(url, "/api/delete?", 12)) err = remove_tree(path);
+  text(fd, err ? "500 Error" : "200 OK", err ? "Не получилось. Обновите список." : "ok");
+  goto done;
+bad:
+  text(fd, "400 Bad Request", "Неверный запрос");
+done:
+  close(fd);
+  return NULL;
+}
+
+/* separate thread: a stuck or failed installer must not stop the web page */
+static void *tile_thread(void *arg) {
+  char m[120];
+  int err = install_tile();
+  if (err) snprintf(m, sizeof m, "BeamNG менеджер: плитка не установилась, ошибка 0x%08X", err);
+  else snprintf(m, sizeof m, "BeamNG менеджер: плитка готова");
+  notify(m);
+  return arg;
+}
+
+int main(void) {
+  signal(SIGPIPE, SIG_IGN);
+  notify("BeamNG менеджер: запуск...");
+  mkdir(ON, 0777); mkdir(OFF, 0777);
+  for (int a = 1; a < 3; a++) {
+    char p[512];
+    snprintf(p, sizeof p, "%s/%s", OFF, AREAS[a]); mkdir(p, 0777);
+  }
+  int s = socket(AF_INET, SOCK_STREAM, 0), yes = 1;
+  setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes);
+  struct sockaddr_in sa = {0};
+  sa.sin_family = AF_INET;
+  sa.sin_port = htons(PORT);
+  if (bind(s, (void *)&sa, sizeof sa) || listen(s, 8)) {
+    notify("BeamNG менеджер: порт 8642 занят (уже запущен?)");
+    return 1;
+  }
+  char ip[INET_ADDRSTRLEN] = "IP-PS5", msg[200];
+  struct ifaddrs *ifs, *i;
+  if (!getifaddrs(&ifs)) {
+    for (i = ifs; i; i = i->ifa_next)
+      if (i->ifa_addr && i->ifa_addr->sa_family == AF_INET && strncmp(i->ifa_name, "lo", 2))
+        inet_ntop(AF_INET, &((struct sockaddr_in *)i->ifa_addr)->sin_addr, ip, sizeof ip);
+    freeifaddrs(ifs);
+  }
+  snprintf(msg, sizeof msg, "BeamNG менеджер модов: http://%s:%d", ip, PORT);
+  notify(msg);
+
+  pthread_t tile;
+  if (!pthread_create(&tile, 0, tile_thread, 0)) pthread_detach(tile);
+
+  for (;;) {
+    int c = accept(s, 0, 0);
+    if (c < 0) { usleep(200000); continue; }
+    struct timeval tv = {60, 0};
+    setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+    pthread_t t;
+    if (pthread_create(&t, 0, serve, (void *)(intptr_t)c)) close(c);
+    else pthread_detach(t);
+  }
+}
