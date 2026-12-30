@@ -66,6 +66,18 @@ static int make_dir(const char *p) {
 /* Register the Media tile using the same TitleDir flow as Payload Manager. */
 static int install_tile(void) {
   struct stat st;
+  /* /user/app is outside the payload sandbox and requires root credentials. */
+  pid_t pid = getpid();
+  intptr_t rootvnode = kernel_get_root_vnode();
+  if (rootvnode) {
+    kernel_set_proc_rootdir(pid, rootvnode);
+    kernel_set_proc_jaildir(pid, 0);
+  }
+  kernel_set_ucred_uid(pid, 0);
+  kernel_set_ucred_ruid(pid, 0);
+  kernel_set_ucred_svuid(pid, 0);
+  kernel_set_ucred_rgid(pid, 0);
+  kernel_set_ucred_svgid(pid, 0);
   if (!stat(ROOT "/tile.ok", &st) &&
       !stat("/user/app/" TITLE "/sce_sys/param.json", &st) &&
       !stat("/user/app/" TITLE "/sce_sys/icon0.png", &st)) {
