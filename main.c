@@ -23,6 +23,20 @@
 #define ON ROOT "/mods"
 #define OFF ROOT "/disabled"
 #define LOG ROOT "/log.txt"
+#define WATCH_CONFIG ROOT "/watch.enabled"
+
+static volatile int watch_enabled = 1;
+static int watcher_enabled(void) { return __atomic_load_n(&watch_enabled, __ATOMIC_RELAXED); }
+static void set_watcher_enabled(int enabled) {
+  __atomic_store_n(&watch_enabled, !!enabled, __ATOMIC_RELAXED);
+  char tmp[256]; snprintf(tmp, sizeof tmp, "%s.tmp", WATCH_CONFIG);
+  FILE *f = fopen(tmp, "w");
+  if (f) { fputc(enabled ? '1' : '0', f); fputc('\n', f); if (fclose(f) || rename(tmp, WATCH_CONFIG)) unlink(tmp); }
+}
+static void load_watcher_setting(void) {
+  FILE *f = fopen(WATCH_CONFIG, "r"); if (!f) return;
+  int ch = fgetc(f); fclose(f); set_watcher_enabled(ch != '0');
+}
 
 #define ASSET(n, f) __asm__(".section .rodata\n.global " #n "\n.global " #n "_end\n" \
   #n ":\n.incbin \"" f "\"\n" #n "_end:\n.previous\n"); extern const char n[], n##_end[]
@@ -226,6 +240,11 @@ static void *serve(void *arg) {
   body += 4;
   if (!strcmp(url, "/")) { reply(fd, "200 OK", "text/html; charset=utf-8", page, page_end - page); goto done; }
   if (!strcmp(url, "/api/mods")) { list(fd); goto done; }
+  if (!strcmp(url, "/api/watch")) {
+    char state[32]; int enabled = watcher_enabled();
+    int z = snprintf(state, sizeof state, "{\"enabled\":%s}", enabled ? "true" : "false");
+    reply(fd, "200 OK", "application/json", state, (size_t)z); goto done;
+  }
 
   long long len = 0;
   int ours = 0;
@@ -235,6 +254,11 @@ static void *serve(void *arg) {
   }
   /* other web sites cannot set this header, so they cannot touch the mods */
   if (strcmp(method, "POST") || !ours) { text(fd, "403 Forbidden", "forbidden"); goto done; }
+  if (!strncmp(url, "/api/watch?", 11)) {
+    char *v = strstr(url, "enabled=");
+    if (!v || (v[8] != '0' && v[8] != '1')) { text(fd, "400 Bad Request", "Неверное значение"); goto done; }
+    set_watcher_enabled(v[8] == '1'); text(fd, "200 OK", "ok"); goto done;
+  }
 
   char *q = strstr(url, "name="), *a = strstr(url, "area="), *o = strstr(url, "on=");
   if (!q) goto bad;
@@ -350,6 +374,8 @@ static void watch_game(void) {
   notify("BeamNG: готово, запускайте игру");
 
   for (;;) {
+    /* Disabled means no process or sandbox scans until re-enabled. */
+    if (!watcher_enabled()) { usleep(250000); continue; }
     int pid = find_game();
     if (pid <= 0) {
       /* Idle: check for the game once per second instead of polling constantly. */
@@ -419,6 +445,7 @@ int main(void) {
   umask(0);
   mkdir(ROOT, 0777);
   unlink(LOG);
+  load_watcher_setting();
 
   int s = socket(AF_INET, SOCK_STREAM, 0), yes = 1;
   if (s < 0) {
