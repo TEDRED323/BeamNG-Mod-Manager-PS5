@@ -15,7 +15,7 @@
 #include <unistd.h>
 
 #define PORT 8642
-#define TITLE "BMGR00001"
+#define TITLE "BMGR00002"
 #ifndef DATA
 #define DATA "/data"
 #endif
@@ -54,6 +54,8 @@ static int put_file(const char *p, const char *a, const char *b) {
 
 /* Media tile that opens the local web page (same method as ftpsrv) */
 static int install_tile(void) {
+  struct stat st;
+  if (!stat(ROOT "/tile.ok", &st) && !stat("/user/app/" TITLE "/sce_sys/param.json", &st)) return 0;
   int (*by_dir)(const char *, const char *, void *) = 0;
   uint32_t h;
   /* loaded at run time, so a problem with this library cannot stop the payload from starting */
@@ -66,6 +68,8 @@ static int install_tile(void) {
   notify("BeamNG плитка 2: запуск установщика");
   int err = init();
   if (err) return err;
+  int (*uninstall)(const char *) = (int (*)(const char *))dlsym(lib, "sceAppInstUtilAppUnInstall");
+  if (uninstall) { uninstall("BMGR00001"); uninstall(TITLE); }
   notify("BeamNG плитка 3: копирование файлов");
   mkdir("/user/app/" TITLE, 0755);
   mkdir("/user/app/" TITLE "/sce_sys", 0755);
@@ -75,6 +79,8 @@ static int install_tile(void) {
     by_dir = (void *)kernel_dynlib_resolve(-1, h, "Wudg3Xe3heE");
   notify("BeamNG плитка 4: регистрация");
   err = by_dir ? by_dir(TITLE, "/user/app/", 0) : install_all(0);
+  if (!err) put_file(ROOT "/tile.ok", param, param_end);
+  notify(by_dir ? "BeamNG плитка: способ TitleDir" : "BeamNG плитка: способ InstallAll");
   return err;
 }
 #else
@@ -216,9 +222,6 @@ static void *serve(void *arg) {
   }
   /* other web sites cannot set this header, so they cannot touch the mods */
   if (strcmp(method, "POST") || !ours) { text(fd, "403 Forbidden", "forbidden"); goto done; }
-
-  /* the tile is installed only on request, so the page always starts */
-  if (!strcmp(url, "/api/tile")) { text(fd, "200 OK", "Ставлю плитку, следите за уведомлениями на PS5"); tile_thread(0); goto done; }
 
   char *q = strstr(url, "name="), *a = strstr(url, "area="), *o = strstr(url, "on=");
   if (!q) goto bad;
@@ -409,6 +412,9 @@ int main(void) {
   }
   snprintf(msg, sizeof msg, "BeamNG менеджер модов: http://%s:%d", ip, PORT);
   notify(msg);
+
+  pthread_t tile;
+  if (!pthread_create(&tile, 0, tile_thread, 0)) pthread_detach(tile);
 
   pthread_t web;
   if (pthread_create(&web, 0, web_thread, (void *)(intptr_t)s)) return 1;
