@@ -58,19 +58,23 @@ static int install_tile(void) {
   int (*by_dir)(const char *, const char *, void *) = 0;
   uint32_t h;
   /* loaded at run time, so a problem with this library cannot stop the payload from starting */
+  notify("BeamNG плитка 1: загрузка библиотеки");
   void *lib = dlopen("libSceAppInstUtil.sprx", RTLD_NOW);
   if (!lib) return -2;
   int (*init)(void) = (int (*)(void))dlsym(lib, "sceAppInstUtilInitialize");
   int (*install_all)(void *) = (int (*)(void *))dlsym(lib, "sceAppInstUtilAppInstallAll");
   if (!init || !install_all) return -3;
+  notify("BeamNG плитка 2: запуск установщика");
   int err = init();
   if (err) return err;
+  notify("BeamNG плитка 3: копирование файлов");
   mkdir("/user/app/" TITLE, 0755);
   mkdir("/user/app/" TITLE "/sce_sys", 0755);
   if (put_file("/user/app/" TITLE "/sce_sys/icon0.png", icon, icon_end) ||
       put_file("/user/app/" TITLE "/sce_sys/param.json", param, param_end)) return -1;
   if (!kernel_dynlib_handle(-1, "libSceAppInstUtil.sprx", &h))
     by_dir = (void *)kernel_dynlib_resolve(-1, h, "Wudg3Xe3heE");
+  notify("BeamNG плитка 4: регистрация");
   err = by_dir ? by_dir(TITLE, "/user/app/", 0) : install_all(0);
   if (!err) put_file(DATA "/beamng_manager.installed", param, param_end);
   return err;
@@ -180,6 +184,16 @@ static void upload(int fd, const char *name, long long len, const char *early, s
   else { unlink(tmp); text(fd, "500 Error", "Загрузка не удалась (проверьте место на диске)"); }
 }
 
+/* reports the result of the tile install */
+static void *tile_thread(void *arg) {
+  char m[120];
+  int err = install_tile();
+  if (err) snprintf(m, sizeof m, "BeamNG менеджер: плитка не установилась, ошибка 0x%08X", err);
+  else snprintf(m, sizeof m, "BeamNG менеджер: плитка готова");
+  notify(m);
+  return arg;
+}
+
 static void *serve(void *arg) {
   int fd = (int)(intptr_t)arg;
   char req[8192], method[8], url[2048], name[256] = "", path[600], to[600];
@@ -204,6 +218,9 @@ static void *serve(void *arg) {
   }
   /* other web sites cannot set this header, so they cannot touch the mods */
   if (strcmp(method, "POST") || !ours) { text(fd, "403 Forbidden", "forbidden"); goto done; }
+
+  /* the tile is installed only on request, so the page always starts */
+  if (!strcmp(url, "/api/tile")) { text(fd, "200 OK", "Ставлю плитку, следите за уведомлениями на PS5"); tile_thread(0); goto done; }
 
   char *q = strstr(url, "name="), *a = strstr(url, "area="), *o = strstr(url, "on=");
   if (!q) goto bad;
@@ -233,16 +250,6 @@ done:
   return NULL;
 }
 
-/* separate thread: a stuck or failed installer must not stop the web page */
-static void *tile_thread(void *arg) {
-  char m[120];
-  int err = install_tile();
-  if (err) snprintf(m, sizeof m, "BeamNG менеджер: плитка не установилась, ошибка 0x%08X", err);
-  else snprintf(m, sizeof m, "BeamNG менеджер: плитка готова");
-  notify(m);
-  return arg;
-}
-
 int main(void) {
   signal(SIGPIPE, SIG_IGN);
   notify("BeamNG менеджер: запуск...");
@@ -270,9 +277,6 @@ int main(void) {
   }
   snprintf(msg, sizeof msg, "BeamNG менеджер модов: http://%s:%d", ip, PORT);
   notify(msg);
-
-  pthread_t tile;
-  if (!pthread_create(&tile, 0, tile_thread, 0)) pthread_detach(tile);
 
   for (;;) {
     int c = accept(s, 0, 0);

@@ -15,6 +15,7 @@ ul{list-style:none;padding:0}li span{flex:1 1 260px;overflow-wrap:anywhere}small
 <p>Изменения применятся после перезапуска игры.</p>
 <label class="b">Добавить моды (.zip)<input id="f" type="file" accept=".zip" multiple></label>
 <button onclick="load()">Обновить</button>
+<button onclick="act('/api/tile')">Добавить плитку</button>
 <p id="s" role="status"></p><ul id="l"></ul>
 <script>
 const $=id=>document.getElementById(id), say=t=>$('s').textContent=t;
@@ -44,7 +45,7 @@ function row(m){
 }
 async function act(url){
   const r=await fetch(url,{method:'POST',headers:{'X-Mods':'1'}});
-  say(r.ok?'Готово':await r.text());load();
+  const t=await r.text();say(t==='ok'?'Готово':t);load();
 }
 $('f').onchange=async e=>{
   const errors=[];
