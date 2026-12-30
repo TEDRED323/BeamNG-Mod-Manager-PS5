@@ -352,16 +352,18 @@ static void watch_game(void) {
   for (;;) {
     int pid = find_game();
     if (pid <= 0) {
-      usleep(100000);
+      /* Idle: check for the game once per second instead of polling constantly. */
+      usleep(1000000);
       continue;
     }
 
-    /* The game process can appear a little before its sandbox files. */
+    /* The game process can appear a little before its sandbox files.
+       Check at 250 ms intervals, for up to 10 seconds. */
     int box = -1;
-    for (int i = 0; i < 100 && find_game() == pid; i++) {
+    for (int i = 0; i < 40 && find_game() == pid; i++) {
       box = find_sandbox();
       if (box >= 0) break;
-      usleep(100000);
+      usleep(250000);
     }
     if (find_game() != pid) continue;
     if (box < 0) {
