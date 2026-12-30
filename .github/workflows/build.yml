@@ -5,7 +5,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - name: Install PS5 SDK and build payloads
+      - name: Install PS5 SDK and build payload
         run: |
           sudo apt-get update
           sudo apt-get install -y clang-18 lld-18 wget
@@ -15,7 +15,5 @@ jobs:
           make all
       - uses: actions/upload-artifact@v4
         with:
-          name: beamng_ps5_clean
-          path: |
-            beamng_manager.elf
-            tile_installer.elf
+          name: beamng_manager_single
+          path: beamng_manager.elf

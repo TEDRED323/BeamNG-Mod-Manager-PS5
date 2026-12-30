@@ -26,10 +26,13 @@
 #define ASSET(n, f) __asm__(".section .rodata\n.global " #n "\n.global " #n "_end\n" \
   #n ":\n.incbin \"" f "\"\n" #n "_end:\n.previous\n"); extern const char n[], n##_end[]
 ASSET(page, "page.html");
+ASSET(tile_param, "param.json");
+ASSET(tile_icon, "icon0.png");
 
 static const char *AREAS[] = {"", "repo", "unpacked"};
 
 #ifdef __PROSPERO__
+#include <ps5/kernel.h>
 int sceKernelSendNotificationRequest(int, void *, size_t, int);
 
 static void notify(const char *s) {
@@ -41,6 +44,70 @@ static void notify(const char *s) {
 }
 #else
 static void notify(const char *s) { puts(s); }
+#endif
+
+
+#ifdef __PROSPERO__
+#define TILE_TITLE_ID "BMGR00002"
+#define TILE_APP_DIR "/user/app/" TILE_TITLE_ID
+
+int sceAppInstUtilInitialize(void);
+int sceAppInstUtilTerminate(void);
+int sceAppInstUtilAppInstallAll(void *);
+
+static int tile_mkdir(const char *path) {
+  return mkdir(path, 0755) == 0 || errno == EEXIST ? 0 : -1;
+}
+
+static int tile_write(const char *path, const char *data, size_t size) {
+  FILE *f = fopen(path, "wb");
+  if (!f) return -1;
+  int ok = fwrite(data, 1, size, f) == size;
+  if (fclose(f)) ok = 0;
+  return ok ? 0 : -1;
+}
+
+/* Runs once before the web/game threads start. */
+static int install_tile(void) {
+  int (*install_title_dir)(const char *, const char *, void *) = NULL;
+  uint32_t handle = 0;
+  pid_t pid = getpid();
+  intptr_t rootvnode = kernel_get_root_vnode();
+
+  if (rootvnode) {
+    kernel_set_proc_rootdir(pid, rootvnode);
+    kernel_set_proc_jaildir(pid, 0);
+  }
+  kernel_set_ucred_uid(pid, 0);
+  kernel_set_ucred_ruid(pid, 0);
+  kernel_set_ucred_svuid(pid, 0);
+  kernel_set_ucred_rgid(pid, 0);
+  kernel_set_ucred_svgid(pid, 0);
+
+  int err = sceAppInstUtilInitialize();
+  if (err) return err;
+
+  if (tile_mkdir("/user/app") || tile_mkdir(TILE_APP_DIR) ||
+      tile_mkdir(TILE_APP_DIR "/sce_sys") ||
+      tile_write(TILE_APP_DIR "/sce_sys/param.json", tile_param,
+                 (size_t)(tile_param_end - tile_param)) ||
+      tile_write(TILE_APP_DIR "/sce_sys/icon0.png", tile_icon,
+                 (size_t)(tile_icon_end - tile_icon))) {
+    sceAppInstUtilTerminate();
+    return -1;
+  }
+
+  if (!kernel_dynlib_handle(-1, "libSceAppInstUtil.sprx", &handle))
+    install_title_dir = (void *)kernel_dynlib_resolve(-1, handle, "Wudg3Xe3heE");
+
+  if (install_title_dir)
+    err = install_title_dir(TILE_TITLE_ID, "/user/app/", NULL);
+  else
+    err = sceAppInstUtilAppInstallAll(NULL);
+
+  sceAppInstUtilTerminate();
+  return err;
+}
 #endif
 
 static void send_all(int fd, const char *p, size_t n) {
@@ -345,16 +412,14 @@ static void *web_thread(void *arg) {
 
 int main(void) {
   /* First observable action: distinguish loader/entry failures from later init failures. */
-  notify("BMGR BUILD 13: main entry reached");
   signal(SIGPIPE, SIG_IGN);
   umask(0);
   mkdir(ROOT, 0777);
   unlink(LOG);
-  notify("BMGR BUILD 12 / PS5 SDK 14.42: main() запущен");
 
   int s = socket(AF_INET, SOCK_STREAM, 0), yes = 1;
   if (s < 0) {
-    notify("BMGR BUILD 12: socket() завершился ошибкой");
+    notify("BeamNG: не удалось открыть веб-сервер");
     return 1;
   }
   setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes);
@@ -363,19 +428,18 @@ int main(void) {
   sa.sin_port = htons(PORT);
   if (bind(s, (void *)&sa, sizeof sa)) {
     char m[160];
-    snprintf(m, sizeof m, "BMGR BUILD 12: bind(8642) ошибка %d", errno);
+    snprintf(m, sizeof m, "BeamNG: ошибка запуска сервера (%d)", errno);
     notify(m);
     close(s);
     return 1;
   }
   if (listen(s, 8)) {
     char m[160];
-    snprintf(m, sizeof m, "BMGR BUILD 12: listen() ошибка %d", errno);
+    snprintf(m, sizeof m, "BeamNG: ошибка прослушивания порта (%d)", errno);
     notify(m);
     close(s);
     return 1;
   }
-  notify("BMGR BUILD 12: HTTP socket слушает порт 8642");
   /* move data of the old two payloads into one folder and remove their leftovers */
   rename(DATA "/beamng_mods", ON);
   rename(DATA "/beamng_mods_off", OFF);
@@ -400,18 +464,24 @@ int main(void) {
     freeifaddrs(ifs);
   }
   snprintf(msg, sizeof msg, "BeamNG менеджер модов: http://%s:%d", ip, PORT);
+  int tile_err = install_tile();
+  if (tile_err) {
+    char tile_msg[160];
+    snprintf(tile_msg, sizeof tile_msg, "BeamNG: плитка не обновлена (0x%08X)", tile_err);
+    notify(tile_msg);
+  }
+  snprintf(msg, sizeof msg, "BeamNG запущен: http://%s:%d%s", ip, PORT, tile_err ? "" : " | плитка готова");
   notify(msg);
 
   pthread_t web;
   int thread_err = pthread_create(&web, 0, web_thread, (void *)(intptr_t)s);
   if (thread_err) {
     char m[160];
-    snprintf(m, sizeof m, "BMGR BUILD 12: web thread ошибка %d", thread_err);
+    snprintf(m, sizeof m, "BeamNG: ошибка веб-потока (%d)", thread_err);
     notify(m);
     close(s);
     return 1;
   }
-  notify("BMGR BUILD 12: web thread запущен");
   watch_game();
   return 0;
 }
