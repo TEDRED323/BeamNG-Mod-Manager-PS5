@@ -395,6 +395,8 @@ static void *web_thread(void *arg) {
 }
 
 int main(void) {
+  /* First observable action: distinguish loader/entry failures from later init failures. */
+  notify("BMGR BUILD 13: main entry reached");
   signal(SIGPIPE, SIG_IGN);
   umask(0);
   mkdir(ROOT, 0777);
