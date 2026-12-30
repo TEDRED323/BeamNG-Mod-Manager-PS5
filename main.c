@@ -45,40 +45,78 @@ static void notify(const char *s) {
 }
 
 #ifndef BMGR_NO_TILE
+#include <errno.h>
 int sceAppInstUtilInitialize(void);
+int sceAppInstUtilTerminate(void);
 int sceAppInstUtilAppInstallAll(void *);
-int sceAppInstUtilAppUnInstall(const char *);
 
 static int put_file(const char *p, const char *a, const char *b) {
-  FILE *f = fopen(p, "w");
+  FILE *f = fopen(p, "wb");
   if (!f) return -1;
-  int ok = fwrite(a, 1, b - a, f) == (size_t)(b - a);
-  return (fclose(f) == 0 && ok) ? 0 : -1;
+  size_t size = (size_t)(b - a);
+  int ok = fwrite(a, 1, size, f) == size;
+  if (fclose(f)) ok = 0;
+  return ok ? 0 : -1;
 }
 
-/* Media tile that opens the local web page (same method as ftpsrv) */
+static int make_dir(const char *p) {
+  return mkdir(p, 0755) == 0 || errno == EEXIST ? 0 : -1;
+}
+
+/* Register the Media tile using the same TitleDir flow as Payload Manager. */
 static int install_tile(void) {
   struct stat st;
-  if (!stat(ROOT "/tile.ok", &st) && !stat("/user/app/" TITLE "/sce_sys/param.json", &st)) return 0;
-  int (*by_dir)(const char *, const char *, void *) = 0;
-  uint32_t h;
-  /* loaded at run time, so a problem with this library cannot stop the payload from starting */
-  notify("BeamNG плитка 2: запуск установщика");
+  if (!stat(ROOT "/tile.ok", &st) &&
+      !stat("/user/app/" TITLE "/sce_sys/param.json", &st) &&
+      !stat("/user/app/" TITLE "/sce_sys/icon0.png", &st)) {
+    notify("BeamNG плитка: уже зарегистрирована");
+    return 0;
+  }
+
+  notify("BeamNG TILE: initialize");
   int err = sceAppInstUtilInitialize();
-  if (err) return err;
-  sceAppInstUtilAppUnInstall("BMGR00001");
-  sceAppInstUtilAppUnInstall(TITLE);
-  notify("BeamNG плитка 3: копирование файлов");
-  mkdir("/user/app/" TITLE, 0755);
-  mkdir("/user/app/" TITLE "/sce_sys", 0755);
+  if (err) {
+    char m[128];
+    snprintf(m, sizeof m, "BeamNG TILE: initialize error 0x%08X", err);
+    notify(m);
+    return err;
+  }
+
+  if (make_dir("/user/app") ||
+      make_dir("/user/app/" TITLE) ||
+      make_dir("/user/app/" TITLE "/sce_sys")) {
+    notify("BeamNG TILE: не удалось создать папки");
+    sceAppInstUtilTerminate();
+    return -1;
+  }
+
+  notify("BeamNG TILE: writing icon and param");
   if (put_file("/user/app/" TITLE "/sce_sys/icon0.png", icon, icon_end) ||
-      put_file("/user/app/" TITLE "/sce_sys/param.json", param, param_end)) return -1;
-  if (!kernel_dynlib_handle(-1, "libSceAppInstUtil.sprx", &h))
-    by_dir = (void *)kernel_dynlib_resolve(-1, h, "Wudg3Xe3heE");
-  notify("BeamNG плитка 4: регистрация");
-  err = by_dir ? by_dir(TITLE, "/user/app/", 0) : sceAppInstUtilAppInstallAll(0);
-  if (!err) put_file(ROOT "/tile.ok", param, param_end);
-  notify(by_dir ? "BeamNG плитка: способ TitleDir" : "BeamNG плитка: способ InstallAll");
+      put_file("/user/app/" TITLE "/sce_sys/param.json", param, param_end)) {
+    notify("BeamNG TILE: ошибка записи файлов");
+    sceAppInstUtilTerminate();
+    return -1;
+  }
+
+  int (*install_dir)(const char *, const char *, void *) = 0;
+  uint32_t handle = 0;
+  if (!kernel_dynlib_handle(-1, "libSceAppInstUtil.sprx", &handle))
+    install_dir = (void *)kernel_dynlib_resolve(-1, handle, "Wudg3Xe3heE");
+
+  notify("BeamNG TILE: registering");
+  err = install_dir ? install_dir(TITLE, "/user/app/", 0)
+                    : sceAppInstUtilAppInstallAll(0);
+  sceAppInstUtilTerminate();
+
+  if (!err) {
+    put_file(ROOT "/tile.ok", param, param_end);
+    notify(install_dir ? "BeamNG TILE: TitleDir success" :
+                         "BeamNG TILE: InstallAll success");
+  } else {
+    char m[128];
+    snprintf(m, sizeof m, "BeamNG TILE: registration error 0x%08X", err);
+    notify(m);
+  }
   return err;
 }
 #else
