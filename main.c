@@ -324,31 +324,56 @@ static void unmount_mods(const char *to) {
 }
 
 static void watch_game(void) {
+  /* Do not wait for the sandbox before checking the process: the sandbox
+     directory can survive after the game exits. */
   if (find_game() > 0) {
     notify("BeamNG: сначала закройте игру, я подожду");
     while (find_game() > 0) usleep(500000);
   }
   notify("BeamNG: готово, запускайте игру");
+
   for (;;) {
-    int box = find_sandbox();
-    if (box < 0) { usleep(50000); continue; }
     int pid = find_game();
-    for (int i = 0; pid < 0 && i < 19; i++) { usleep(20000); pid = find_game(); }
-    if (pid > 0) {
-      static const char *parts[] = {"BeamNG", "BeamNG.drive", "current", "mods"};
-      char to[256];
-      int n = snprintf(to, sizeof to, "/mnt/sandbox/PPSA30451_%03d/temp0", box), i;
-      for (i = 0; i < 4; i++) {
-        n += snprintf(to + n, sizeof to - n, "/%s", parts[i]);
-        if (mkdir(to, 0777) && errno != EEXIST) break;
-      }
-      int mounted = i == 4 && !mount_mods(to);
-      notify(mounted ? "BeamNG: папка модов подключена" : "BeamNG: не удалось подключить папку модов");
-      wait_exit(pid);
-      if (mounted) unmount_mods(to);
+    if (pid <= 0) {
+      usleep(100000);
+      continue;
     }
-    /* wait until this game session is gone */
-    while (find_sandbox() == box && (pid < 0 || find_game() == pid)) usleep(200000);
+
+    /* The game process can appear a little before its sandbox files. */
+    int box = -1;
+    for (int i = 0; i < 100 && find_game() == pid; i++) {
+      box = find_sandbox();
+      if (box >= 0) break;
+      usleep(100000);
+    }
+    if (find_game() != pid) continue;
+    if (box < 0) {
+      notify("BeamNG: не найдена папка игры");
+      wait_exit(pid);
+      continue;
+    }
+
+    static const char *parts[] = {"BeamNG", "BeamNG.drive", "current", "mods"};
+    char to[256];
+    int n = snprintf(to, sizeof to, "/mnt/sandbox/PPSA30451_%03d/temp0", box);
+    int i;
+    if (n < 0 || (size_t)n >= sizeof to) {
+      notify("BeamNG: неверный путь к папке модов");
+      wait_exit(pid);
+      continue;
+    }
+    for (i = 0; i < 4; i++) {
+      int added = snprintf(to + n, sizeof to - (size_t)n, "/%s", parts[i]);
+      if (added < 0 || (size_t)added >= sizeof to - (size_t)n) break;
+      n += added;
+      if (mkdir(to, 0777) && errno != EEXIST) break;
+    }
+
+    int mounted = i == 4 && !mount_mods(to);
+    notify(mounted ? "BeamNG: папка модов подключена" :
+                     "BeamNG: не удалось подключить папку модов");
+    wait_exit(pid);
+    if (mounted) unmount_mods(to);
   }
 }
 #else
