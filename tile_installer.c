@@ -10,8 +10,12 @@
 #define APP_DIR "/user/app/" TITLE_ID
 
 #define ASSET(name, file) \
-  __asm__(".section .rodata\\n.balign 16\\n.global " #name "\\n" #name ":\\n" \
-          ".incbin \\"" file "\\"\\n.global " #name "_end\\n" #name "_end:\\n.text\\n"); \
+  __asm__(".section .rodata\n" \
+          ".balign 16\n" \
+          ".global " #name "\n" #name ":\n" \
+          ".incbin \"" file "\"\n" \
+          ".global " #name "_end\n" #name "_end:\n" \
+          ".text\n"); \
   extern const uint8_t name[]; \
   extern const uint8_t name##_end[]
 
@@ -21,7 +25,6 @@ ASSET(icon_png, "icon0.png");
 int sceAppInstUtilInitialize(void);
 int sceAppInstUtilTerminate(void);
 int sceAppInstUtilAppInstallAll(void *);
-
 int sceKernelSendNotificationRequest(int, void *, size_t, int);
 
 static void notify(const char *message) {
@@ -56,7 +59,6 @@ int main(void) {
   setvbuf(stdout, NULL, _IONBF, 0);
   notify("BMGR TILE INSTALLER: started");
 
-  /* This payload runs alone: elevate and leave the payload sandbox first. */
   if (rootvnode) {
     kernel_set_proc_rootdir(pid, rootvnode);
     kernel_set_proc_jaildir(pid, 0);

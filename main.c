@@ -38,7 +38,7 @@ static void notify(const char *s) {
   snprintf(r.msg, sizeof r.msg, "%s", s);
   sceKernelSendNotificationRequest(0, &r, sizeof r, 0);
   FILE *f = fopen(LOG, "a");
-  if (f) { fprintf(f, "%s\\n", s); fclose(f); }
+  if (f) { fprintf(f, "%s\n", s); fclose(f); }
 }
 #else
 static void notify(const char *s) { puts(s); }
