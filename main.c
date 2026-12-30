@@ -35,6 +35,8 @@ static const char *AREAS[] = {"", "repo", "unpacked"};
 ASSET(icon, "icon0.png");
 ASSET(param, "param.json");
 int sceKernelSendNotificationRequest(int, void *, size_t, int);
+
+#ifndef BMGR_NO_TILE
 int sceAppInstUtilInitialize(void);
 int sceAppInstUtilAppInstallAll(void *);
 int sceAppInstUtilAppUnInstall(const char *);
@@ -79,6 +81,9 @@ static int install_tile(void) {
   notify(by_dir ? "BeamNG плитка: способ TitleDir" : "BeamNG плитка: способ InstallAll");
   return err;
 }
+#else
+static int install_tile(void) { notify("BMGR NO-TILE: tile disabled"); return 0; }
+#endif
 #else
 static void notify(const char *s) { puts(s); }
 static int install_tile(void) { return 0; }
