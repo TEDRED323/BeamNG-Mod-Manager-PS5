@@ -398,17 +398,34 @@ int main(void) {
   signal(SIGPIPE, SIG_IGN);
   umask(0);
   mkdir(ROOT, 0777);
+  unlink(LOG);
+  notify("BMGR BUILD 12 / PS5 SDK 14.42: main() запущен");
+
   int s = socket(AF_INET, SOCK_STREAM, 0), yes = 1;
+  if (s < 0) {
+    notify("BMGR BUILD 12: socket() завершился ошибкой");
+    return 1;
+  }
   setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes);
   struct sockaddr_in sa = {0};
   sa.sin_family = AF_INET;
   sa.sin_port = htons(PORT);
-  if (bind(s, (void *)&sa, sizeof sa) || listen(s, 8)) {
-    notify("BeamNG менеджер: порт 8642 занят (уже запущен?)");
+  if (bind(s, (void *)&sa, sizeof sa)) {
+    char m[160];
+    snprintf(m, sizeof m, "BMGR BUILD 12: bind(8642) ошибка %d", errno);
+    notify(m);
+    close(s);
     return 1;
   }
+  if (listen(s, 8)) {
+    char m[160];
+    snprintf(m, sizeof m, "BMGR BUILD 12: listen() ошибка %d", errno);
+    notify(m);
+    close(s);
+    return 1;
+  }
+  notify("BMGR BUILD 12: HTTP socket слушает порт 8642");
   /* move data of the old two payloads into one folder and remove their leftovers */
-  unlink(LOG);
   rename(DATA "/beamng_mods", ON);
   rename(DATA "/beamng_mods_off", OFF);
   mkdir(ON, 0777); mkdir(OFF, 0777);
@@ -435,7 +452,15 @@ int main(void) {
   notify(msg);
 
   pthread_t web;
-  if (pthread_create(&web, 0, web_thread, (void *)(intptr_t)s)) return 1;
+  int thread_err = pthread_create(&web, 0, web_thread, (void *)(intptr_t)s);
+  if (thread_err) {
+    char m[160];
+    snprintf(m, sizeof m, "BMGR BUILD 12: web thread ошибка %d", thread_err);
+    notify(m);
+    close(s);
+    return 1;
+  }
+  notify("BMGR BUILD 12: web thread запущен");
   tile_thread(0);
   watch_game();
   return 0;
