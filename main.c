@@ -15,7 +15,6 @@
 #include <unistd.h>
 
 #define PORT 8642
-#define TITLE "BMGR00002"
 #ifndef DATA
 #define DATA "/data"
 #endif

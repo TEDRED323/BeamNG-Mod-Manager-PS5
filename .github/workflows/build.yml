@@ -13,11 +13,9 @@ jobs:
           git -C /tmp/sdk checkout dfcd88c5
           sudo make -C /tmp/sdk DESTDIR=/opt/ps5-payload-sdk install
           make all
-          /opt/ps5-payload-sdk/bin/prospero-clang -Wall -Werror -o bmgr_smoke.elf smoke.c
       - uses: actions/upload-artifact@v4
         with:
           name: beamng_ps5_clean
           path: |
             beamng_manager.elf
             tile_installer.elf
-            bmgr_smoke.elf
