@@ -19,8 +19,10 @@
 #ifndef DATA
 #define DATA "/data"
 #endif
-#define ON DATA "/beamng_mods"
-#define OFF DATA "/beamng_mods_off"
+#define ROOT DATA "/beamng"
+#define ON ROOT "/mods"
+#define OFF ROOT "/disabled"
+#define LOG ROOT "/log.txt"
 
 #define ASSET(n, f) __asm__(".section .rodata\n.global " #n "\n.global " #n "_end\n" \
   #n ":\n.incbin \"" f "\"\n" #n "_end:\n.previous\n"); extern const char n[], n##_end[]
@@ -39,7 +41,7 @@ static void notify(const char *s) {
   struct { char pad[45]; char msg[3075]; } r = {0};
   snprintf(r.msg, sizeof r.msg, "%s", s);
   sceKernelSendNotificationRequest(0, &r, sizeof r, 0);
-  FILE *f = fopen(DATA "/beamng_manager.log", "a");
+  FILE *f = fopen(LOG, "a");
   if (f) { fprintf(f, "%s\n", s); fclose(f); }
 }
 
@@ -52,9 +54,6 @@ static int put_file(const char *p, const char *a, const char *b) {
 
 /* Media tile that opens the local web page (same method as ftpsrv) */
 static int install_tile(void) {
-  struct stat st;
-  if (!stat(DATA "/beamng_manager.installed", &st) &&
-      !stat("/user/app/" TITLE "/sce_sys/param.json", &st)) return 0;
   int (*by_dir)(const char *, const char *, void *) = 0;
   uint32_t h;
   /* loaded at run time, so a problem with this library cannot stop the payload from starting */
@@ -76,7 +75,6 @@ static int install_tile(void) {
     by_dir = (void *)kernel_dynlib_resolve(-1, h, "Wudg3Xe3heE");
   notify("BeamNG плитка 4: регистрация");
   err = by_dir ? by_dir(TITLE, "/user/app/", 0) : install_all(0);
-  if (!err) put_file(DATA "/beamng_manager.installed", param, param_end);
   return err;
 }
 #else
@@ -250,14 +248,132 @@ done:
   return NULL;
 }
 
+#ifdef __PROSPERO__
+/* mounting logic, same as the old beamng_mods.elf */
+#include <errno.h>
+#include <sys/types.h>
+#include <sys/param.h>
+#include <sys/event.h>
+#include <sys/mount.h>
+#include <sys/sysctl.h>
+#include <sys/uio.h>
+
+int sceKernelGetAppInfo(int, void *);
+
+static int find_game(void) {
+  int mib[4] = {1, 14, 8, 0}, titled = -1, eboot = -1;
+  size_t len = 0;
+  if (sysctl(mib, 4, 0, &len, 0, 0)) return -1;
+  len += 0x4400;
+  char *buf = malloc(len);
+  if (!buf) return -1;
+  if (!sysctl(mib, 4, buf, &len, 0, 0))
+    for (char *p = buf; p < buf + len; p += *(int *)p) {
+      if (*(int *)p <= 0) break;
+      int pid = *(int *)(p + 0x48);
+      if (p[0x184] == 5 || pid <= 0) continue; /* zombie */
+      char info[96] = {0};
+      if (sceKernelGetAppInfo(pid, info)) memset(info, 0, sizeof info);
+      if (!memcmp(info + 20, "PPSA30451", 9)) titled = pid;
+      if (!strcmp(p + 0x1bf, "eboot.bin")) eboot = pid;
+    }
+  free(buf);
+  return titled > 0 ? titled : eboot;
+}
+
+/* index of the game sandbox, or -1 */
+static int find_sandbox(void) {
+  char p[256];
+  struct stat st;
+  for (int i = 0; i < 16; i++) {
+    snprintf(p, sizeof p, "/mnt/sandbox/PPSA30451_%03d/temp0/BeamNG/BeamNG.drive.ini", i);
+    if (!stat(p, &st)) return i;
+  }
+  return -1;
+}
+
+static int mount_mods(char *to) {
+  struct iovec v[6] = {
+    {"fstype", 7}, {"nullfs", 7}, {"from", 5}, {ON, sizeof ON}, {"fspath", 7}, {to, strlen(to) + 1}};
+  return nmount(v, 6, 0);
+}
+
+static void wait_exit(int pid) {
+  struct kevent ev;
+  struct timespec ts = {0, 100000000};
+  int kq = kqueue(), watching = 0;
+  if (kq >= 0) {
+    EV_SET(&ev, pid, EVFILT_PROC, EV_ADD, NOTE_EXIT, 0, 0);
+    watching = !kevent(kq, &ev, 1, 0, 0, 0);
+  }
+  for (;;) {
+    if (watching) { if (kevent(kq, 0, 0, &ev, 1, &ts) > 0) break; }
+    else if (find_game() != pid) break;
+    else usleep(100000);
+  }
+  if (kq >= 0) close(kq);
+}
+
+static void unmount_mods(const char *to) {
+  struct statfs fs;
+  for (int i = 0; i < 50; i++) {
+    if (statfs(to, &fs) || strcmp(fs.f_fstypename, "nullfs") || strcmp(fs.f_mntonname, to)) return;
+    if (!unmount(to, 0)) return;
+    usleep(100000);
+  }
+  if (unmount(to, MNT_FORCE)) notify("BeamNG: не удалось отключить папку модов, перезагрузите PS5");
+}
+
+static void watch_game(void) {
+  if (find_game() > 0) {
+    notify("BeamNG: сначала закройте игру, я подожду");
+    while (find_game() > 0) usleep(500000);
+  }
+  notify("BeamNG: готово, запускайте игру");
+  for (;;) {
+    int box = find_sandbox();
+    if (box < 0) { usleep(50000); continue; }
+    int pid = find_game();
+    for (int i = 0; pid < 0 && i < 19; i++) { usleep(20000); pid = find_game(); }
+    if (pid > 0) {
+      static const char *parts[] = {"BeamNG", "BeamNG.drive", "current", "mods"};
+      char to[256];
+      int n = snprintf(to, sizeof to, "/mnt/sandbox/PPSA30451_%03d/temp0", box), i;
+      for (i = 0; i < 4; i++) {
+        n += snprintf(to + n, sizeof to - n, "/%s", parts[i]);
+        if (mkdir(to, 0777) && errno != EEXIST) break;
+      }
+      int mounted = i == 4 && !mount_mods(to);
+      notify(mounted ? "BeamNG: папка модов подключена" : "BeamNG: не удалось подключить папку модов");
+      wait_exit(pid);
+      if (mounted) unmount_mods(to);
+    }
+    /* wait until this game session is gone */
+    while (find_sandbox() == box && (pid < 0 || find_game() == pid)) usleep(200000);
+  }
+}
+#else
+static void watch_game(void) { for (;;) pause(); }
+#endif
+
+static void *web_thread(void *arg) {
+  int s = (int)(intptr_t)arg;
+  for (;;) {
+    int c = accept(s, 0, 0);
+    if (c < 0) { usleep(200000); continue; }
+    struct timeval tv = {60, 0};
+    setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
+    pthread_t t;
+    if (pthread_create(&t, 0, serve, (void *)(intptr_t)c)) close(c);
+    else pthread_detach(t);
+  }
+}
+
 int main(void) {
   signal(SIGPIPE, SIG_IGN);
-  notify("BeamNG менеджер: запуск...");
-  mkdir(ON, 0777); mkdir(OFF, 0777);
-  for (int a = 1; a < 3; a++) {
-    char p[512];
-    snprintf(p, sizeof p, "%s/%s", OFF, AREAS[a]); mkdir(p, 0777);
-  }
+  umask(0);
+  mkdir(ROOT, 0777);
   int s = socket(AF_INET, SOCK_STREAM, 0), yes = 1;
   setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof yes);
   struct sockaddr_in sa = {0};
@@ -266,6 +382,22 @@ int main(void) {
   if (bind(s, (void *)&sa, sizeof sa) || listen(s, 8)) {
     notify("BeamNG менеджер: порт 8642 занят (уже запущен?)");
     return 1;
+  }
+  /* move data of the old two payloads into one folder and remove their leftovers */
+  unlink(LOG);
+  rename(DATA "/beamng_mods", ON);
+  rename(DATA "/beamng_mods_off", OFF);
+  mkdir(ON, 0777); mkdir(OFF, 0777);
+  for (int a = 1; a < 3; a++) {
+    char p[512];
+    snprintf(p, sizeof p, "%s/%s", OFF, AREAS[a]); mkdir(p, 0777);
+  }
+  const char *old[] = {"beamng_mods.log", "beamng_mods.lock", "beamng_mods.stop",
+                       "beamng_manager.log", "beamng_manager.installed"};
+  for (int j = 0; j < 5; j++) {
+    char p[256];
+    snprintf(p, sizeof p, "%s/%s", DATA, old[j]);
+    unlink(p);
   }
   char ip[INET_ADDRSTRLEN] = "IP-PS5", msg[200];
   struct ifaddrs *ifs, *i;
@@ -278,14 +410,8 @@ int main(void) {
   snprintf(msg, sizeof msg, "BeamNG менеджер модов: http://%s:%d", ip, PORT);
   notify(msg);
 
-  for (;;) {
-    int c = accept(s, 0, 0);
-    if (c < 0) { usleep(200000); continue; }
-    struct timeval tv = {60, 0};
-    setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
-    setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
-    pthread_t t;
-    if (pthread_create(&t, 0, serve, (void *)(intptr_t)c)) close(c);
-    else pthread_detach(t);
-  }
+  pthread_t web;
+  if (pthread_create(&web, 0, web_thread, (void *)(intptr_t)s)) return 1;
+  watch_game();
+  return 0;
 }
