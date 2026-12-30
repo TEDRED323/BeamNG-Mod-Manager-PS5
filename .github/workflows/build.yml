@@ -6,9 +6,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          sudo apt-get update && sudo apt-get install -y clang-18 lld-18 wget unzip
-          wget -q https://github.com/ps5-payload-dev/sdk/releases/latest/download/ps5-payload-sdk.zip
-          sudo unzip -q -d /opt ps5-payload-sdk.zip
+          sudo apt-get update && sudo apt-get install -y clang-18 lld-18 wget
+          git clone https://github.com/ps5-payload-dev/sdk /tmp/sdk
+          git -C /tmp/sdk checkout dfcd88c5
+          sudo make -C /tmp/sdk DESTDIR=/opt/ps5-payload-sdk install
           make
       - uses: actions/upload-artifact@v4
         with:
