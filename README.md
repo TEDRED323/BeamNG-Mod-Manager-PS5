@@ -1,5 +1,13 @@
 # BeamNG Mod Manager for PS5
 
+<p align="center">
+  <img src="assets/banner.svg" alt="BeamNG Mod Manager for PS5" width="100%">
+</p>
+
+<p align="center">
+  <img src="assets/logo.svg" alt="BeamNG Mod Manager logo" width="120">
+</p>
+
 [Русский](#русский) · [English](#english)
 
 A homebrew mod manager for **BeamNG.drive on PlayStation 5**. It combines a PS5 payload, a web interface, and automatic mod-folder mounting while the game is running.
