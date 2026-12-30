@@ -22,6 +22,15 @@ button:focus-visible,input:focus-visible,.upload:focus-within{outline:3px solid 
 .upload{display:inline-flex;align-items:center;gap:8px}
 input[type=file]{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0}
+.dropzone{display:flex;align-items:center;justify-content:center;gap:14px;min-height:112px;margin:0 0 18px;padding:20px;border:2px dashed #46505e;border-radius:16px;background:linear-gradient(120deg,#1b2028,#211e1b);cursor:pointer;text-align:left;transition:border-color .15s,background .15s,transform .15s}
+.dropzone:hover,.dropzone:focus-visible,.dropzone.drag{border-color:var(--orange);background:#30251e;outline:none}
+.dropzone.drag{transform:scale(1.005)}
+.dropicon{width:44px;height:44px;border-radius:13px;background:#3a281d;color:#ffad70;display:grid;place-items:center;font-size:25px;flex:none}
+.dropzone b{display:block;font-size:15px}.dropzone span{display:block;color:var(--muted);font-size:13px;margin-top:3px}
+.uploadqueue{display:none;margin:-8px 0 18px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--panel);font-size:13px;color:var(--muted)}
+.uploadqueue.show{display:block}.queuehead{display:flex;justify-content:space-between;gap:12px;margin-bottom:8px;color:var(--text);font-weight:650}
+.progress{height:7px;border-radius:99px;background:#303844;overflow:hidden}.progress>i{display:block;height:100%;width:0;background:var(--orange);transition:width .12s}
+
 .stat{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:14px 16px}
 .stat b{display:block;font-size:25px;line-height:1.2;font-variant-numeric:tabular-nums}
 .stat span{font-size:12px;color:var(--muted)}
@@ -65,6 +74,14 @@ li.off .dot{background:#77818e}
  <label class="upload">＋ Добавить ZIP<input id="f" type="file" accept=".zip" multiple></label>
  <button id="refresh" type="button">↻ Обновить список</button>
 </section>
+<div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="Добавить ZIP-файлы">
+ <div class="dropicon" aria-hidden="true">⇧</div>
+ <div><b>Перетащите ZIP-файлы сюда</b><span>Или нажмите, чтобы выбрать файлы с устройства</span></div>
+</div>
+<div class="uploadqueue" id="uploadqueue" aria-live="polite">
+ <div class="queuehead"><span id="qname">Загрузка файлов</span><span id="qcount">0/0</span></div>
+ <div class="progress"><i id="qprogress"></i></div>
+</div>
 <section class="stats" aria-label="Статистика модов">
  <div class="stat"><b id="total">—</b><span>Всего модов</span></div>
  <div class="stat"><b id="enabled">—</b><span>Включено</span></div>
@@ -123,21 +140,35 @@ async function act(url){
 $('refresh').onclick=load;
 $('search').addEventListener('input',render);
 document.querySelectorAll('[data-filter]').forEach(b=>b.addEventListener('click',()=>{filter=b.dataset.filter;document.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('active',x===b));render()}));
-$('f').onchange=async e=>{
- const files=Array.from(e.target.files||[]),errors=[];if(!files.length)return;
- for(let i=0;i<files.length;i++){
-  const file=files[i];
-  if(!file.name.toLowerCase().endsWith('.zip')){errors.push(file.name+': нужен ZIP');continue}
+async function uploadFiles(input){
+ const files=Array.from(input||[]),errors=[];if(!files.length)return;
+ const valid=files.filter(f=>f.name.toLowerCase().endsWith('.zip'));
+ files.filter(f=>!f.name.toLowerCase().endsWith('.zip')).forEach(f=>errors.push(f.name+': нужен ZIP'));
+ if(!valid.length){say(errors.join(' · '),'error');return}
+ const queue=$('uploadqueue');queue.classList.add('show');
+ for(let i=0;i<valid.length;i++){
+  const file=valid[i];$('qname').textContent=file.name;$('qcount').textContent=(i+1)+'/'+valid.length;
+  $('qprogress').style.width='0%';
   await new Promise(done=>{
    const x=new XMLHttpRequest();x.open('POST','/api/upload?name='+encodeURIComponent(file.name));x.setRequestHeader('X-Mods','1');
-   x.upload.onprogress=p=>{if(p.lengthComputable)say('Загрузка '+(i+1)+'/'+files.length+': '+file.name+' · '+Math.round(p.loaded/p.total*100)+'%')};
+   x.upload.onprogress=p=>{if(p.lengthComputable){const pct=Math.round(p.loaded/p.total*100);$('qprogress').style.width=pct+'%';say('Загрузка '+(i+1)+'/'+valid.length+': '+file.name+' · '+pct+'%')}};
    x.onload=()=>{if(x.status!==200)errors.push(file.name+': '+(x.responseText||'ошибка загрузки'));done()};
    x.onerror=()=>{errors.push(file.name+': нет связи');done()};
    x.send(file);
   });
  }
- e.target.value='';if(errors.length)say(errors.join(' · '),'error');else say('Загрузка завершена','good');await load();
-};
+ $('qname').textContent=errors.length?'Загрузка завершена с ошибками':'Все файлы загружены';
+ $('qcount').textContent=valid.length+'/'+valid.length;$('qprogress').style.width='100%';
+ say(errors.length?errors.join(' · '):'Загрузка завершена · '+valid.length+' ZIP',''+(errors.length?'error':'good'));
+ await load();setTimeout(()=>queue.classList.remove('show'),5000);
+}
+$('f').onchange=e=>{uploadFiles(e.target.files);e.target.value=''};
+const dz=$('dropzone');
+dz.onclick=()=>$('f').click();
+dz.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('f').click()}};
+['dragenter','dragover'].forEach(type=>dz.addEventListener(type,e=>{e.preventDefault();dz.classList.add('drag')}));
+['dragleave','drop'].forEach(type=>dz.addEventListener(type,e=>{e.preventDefault();dz.classList.remove('drag')}));
+dz.addEventListener('drop',e=>uploadFiles(e.dataTransfer.files));
 load();
 </script>
 </body>
