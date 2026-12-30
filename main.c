@@ -29,17 +29,18 @@ ASSET(page, "page.html");
 static const char *AREAS[] = {"", "repo", "unpacked"};
 
 #ifdef __PROSPERO__
+#include <dlfcn.h>
 #include <ps5/kernel.h>
 ASSET(icon, "icon0.png");
 ASSET(param, "param.json");
-int sceAppInstUtilInitialize(void);
-int sceAppInstUtilAppInstallAll(void *);
 int sceKernelSendNotificationRequest(int, void *, size_t, int);
 
 static void notify(const char *s) {
   struct { char pad[45]; char msg[3075]; } r = {0};
   snprintf(r.msg, sizeof r.msg, "%s", s);
   sceKernelSendNotificationRequest(0, &r, sizeof r, 0);
+  FILE *f = fopen(DATA "/beamng_manager.log", "a");
+  if (f) { fprintf(f, "%s\n", s); fclose(f); }
 }
 
 static int put_file(const char *p, const char *a, const char *b) {
@@ -56,7 +57,13 @@ static int install_tile(void) {
       !stat("/user/app/" TITLE "/sce_sys/param.json", &st)) return 0;
   int (*by_dir)(const char *, const char *, void *) = 0;
   uint32_t h;
-  int err = sceAppInstUtilInitialize();
+  /* loaded at run time, so a problem with this library cannot stop the payload from starting */
+  void *lib = dlopen("libSceAppInstUtil.sprx", RTLD_NOW);
+  if (!lib) return -2;
+  int (*init)(void) = (int (*)(void))dlsym(lib, "sceAppInstUtilInitialize");
+  int (*install_all)(void *) = (int (*)(void *))dlsym(lib, "sceAppInstUtilAppInstallAll");
+  if (!init || !install_all) return -3;
+  int err = init();
   if (err) return err;
   mkdir("/user/app/" TITLE, 0755);
   mkdir("/user/app/" TITLE "/sce_sys", 0755);
@@ -64,7 +71,7 @@ static int install_tile(void) {
       put_file("/user/app/" TITLE "/sce_sys/param.json", param, param_end)) return -1;
   if (!kernel_dynlib_handle(-1, "libSceAppInstUtil.sprx", &h))
     by_dir = (void *)kernel_dynlib_resolve(-1, h, "Wudg3Xe3heE");
-  err = by_dir ? by_dir(TITLE, "/user/app/", 0) : sceAppInstUtilAppInstallAll(0);
+  err = by_dir ? by_dir(TITLE, "/user/app/", 0) : install_all(0);
   if (!err) put_file(DATA "/beamng_manager.installed", param, param_end);
   return err;
 }
